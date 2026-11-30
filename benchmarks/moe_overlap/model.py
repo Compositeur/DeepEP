@@ -73,9 +73,16 @@ def expert_forward(math, x, w1, w2, counts, limit=0):
     return z, (x, act, ctx)
 
 
+def weight_expert_rows(x, gates):
+    if x.dtype == torch.bfloat16:
+        # FP32 gates promote the product without a separate cast of all expert rows.
+        return (x * gates.float()[:, None]).to(x.dtype)
+    return x * gates[:, None]
+
+
 def expert_dgrad(math, dy, gates, w1t, w2t, counts, ctx):
     x, act, actctx = ctx
-    dz = (dy.float() * gates[:, None]).to(dy.dtype) if dy.dtype == torch.bfloat16 else dy * gates[:, None]
+    dz = weight_expert_rows(dy, gates)
     dact = math.grouped(dz, w2t, counts)
     dpre = activation_backward(dact, actctx)
     dx = math.grouped(dpre, w1t, counts)

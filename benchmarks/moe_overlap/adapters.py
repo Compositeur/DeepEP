@@ -182,7 +182,7 @@ class DeepEP:
             return x.contiguous()
         with torch.profiler.record_function("moe/layout/aggregate_compact_outputs"):
             out = torch.zeros((ctx.received_rows, x.shape[-1]), device=x.device, dtype=torch.float32)
-            out.index_add_(0, ctx.rows, x.float())
+            out.index_put_((ctx.rows,), x.float(), accumulate=True)
             return out.to(x.dtype)
 
     def combine(self, x, ctx):

@@ -8,6 +8,18 @@ import pytest
 from benchmarks.moe_overlap.config import Config
 
 
+def test_expert_gates_keep_fp32_precision_until_the_output_cast():
+    torch = pytest.importorskip("torch")
+    from benchmarks.moe_overlap.model import weight_expert_rows
+
+    generator = torch.Generator().manual_seed(13)
+    rows = torch.randn((19, 37), generator=generator).bfloat16()
+    gates = torch.randn(19, generator=generator)
+    expected = (rows.float() * gates[:, None]).bfloat16()
+    assert not torch.equal(expected, rows * gates.bfloat16()[:, None])
+    torch.testing.assert_close(weight_expert_rows(rows, gates), expected, rtol=0, atol=0)
+
+
 def test_bf16_activation_backward_matches_autograd():
     torch = pytest.importorskip("torch")
     from benchmarks.moe_overlap.model import activation, activation_backward
