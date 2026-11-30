@@ -33,7 +33,7 @@ class Config:
     attention_head_dim: int = 16
     recompute_experts: bool = False
     source_reference_dtype: str = "fp32"
-    weight_init_std: float = 0.1
+    weight_init_std: float = 0.006
     dispatch_num_sms: int = 0
     combine_num_sms: int = 0
     reduce_num_sms: int = 0

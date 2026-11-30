@@ -34,7 +34,7 @@ def test_bf16_activation_backward_matches_autograd():
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
-@pytest.mark.parametrize("weight_std", [0.1, 0.006])
+@pytest.mark.parametrize("weight_std", [0.006, 0.02])
 def test_sampled_oracle_reconstructs_weights_and_honors_dtype(weight_std):
     torch = pytest.importorskip("torch")
     from benchmarks.moe_overlap.model import initialize

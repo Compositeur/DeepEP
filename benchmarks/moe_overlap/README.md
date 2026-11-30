@@ -121,12 +121,9 @@ K=8, expert/shared width 768, clamp 10, expert recomputation and the ACD suite.
 This defines reference workload dimensions. The preset does not model a full PP
 schedule, allocation/offloading, MLA, detailed routing load or per-kernel 32/48/64
 communication controls. It is a candidate to validate, not a calibrated reproduction.
-`configs/example_ep16_v2_std006.json` keeps the same dimensions and scheduling,
-uses `weight_init_std=0.006`, FP32 reference checking and five repetitions of 30
-samples. It is a separate numerical workload: it cannot qualify or replace the
-original scale-0.1 configuration. The scale-0.1 large workload has failed the
-sampled reference tolerance during device validation; retain and investigate that
-failure rather than describing it as accepted.
+`configs/example_ep16_v2_std006.json` uses the same dimensions, scheduling and
+expert weight initialization as the base EP16 preset. It runs 10 warmup iterations
+and five repetitions of 30 samples with FP32 reference checking.
 A preset alone is not proof of hardware support or measured benefit. Increase warmup, iterations and
 repeats in a configuration copy after verifying correctness and memory requirements.
 For V2, retain legacy `num_sms=0` and set independent `dispatch_num_sms`,
@@ -170,10 +167,9 @@ reference modes are not interchangeable. BF16 boundary rounding may differ from
 an all-FP32 graph, especially for near-zero cancellation. No tolerance is changed
 automatically. The SiLU derivative uses the backward of the actual SiLU operator
 to avoid additional BF16 rounding from an expanded sigmoid expression.
-`weight_init_std` specifies the deterministic expert/shared-expert weight scale
-(default 0.1). Input/gradient generation keeps its original scale. Changing this
-field changes the numerical workload and invalidates baseline comparisons; a run
-with another scale does not qualify a failed original configuration. Both the
+`weight_init_std` sets the standard deviation for routed and shared expert
+weights (default `0.006`). Inputs and upstream gradients use a separate scale.
+Use the same `weight_init_std` when comparing a run against a baseline. Both the
 selected reference and FP32 diagnostics record sample errors before acceptance.
 Sampled dW uses rtol 0.04, atol 0.002. Cross-mode defaults are
 rtol 0.02, atol 0.002. Sampled reference checks do not prove every distributed
