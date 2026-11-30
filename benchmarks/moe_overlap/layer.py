@@ -5,6 +5,7 @@ from .model import (
     Math,
     initialize,
     expert_forward,
+    weight_expert_rows,
     expert_dgrad,
     expert_wgrad,
     shared_forward,
@@ -70,7 +71,7 @@ class Layer:
         x, gates, counts = adapter.unpack(rx, ctx)
         with torch.profiler.record_function("moe/experts_forward"):
             z, ectx = expert_forward(self.math, x, p["w1"], p["w2"], counts, c.clamp)
-            weighted = (z.float() * gates[:, None]).to(z.dtype) if self.npu else z * gates[:, None]
+            weighted = weight_expert_rows(z, gates)
             payload = adapter.prepare_combine(weighted, ctx)
         routed, done = adapter.combine(payload, ctx)
         adapter.wait(done)
@@ -201,7 +202,7 @@ class Layer:
             # Fresh receive order is not a stable oracle. Validate an identity
             # roundtrip outside timing instead of comparing transport row order.
             packed, gates, _ = adapter.unpack(communication_output, context)
-            weighted = (packed.float() * gates[:, None]).to(packed.dtype) if self.npu else packed * gates[:, None]
+            weighted = weight_expert_rows(packed, gates)
             communication_output, event = adapter.combine(adapter.prepare_combine(weighted, context), context)
             adapter.wait(event)
         return dict(communication_output=communication_output, compute_output=compute_output)

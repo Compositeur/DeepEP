@@ -329,8 +329,8 @@ set `ratio_definition` to `unspecified`; no numerical comparison is made.
 Set `"do_expand": false` in a V2 configuration to disable native expert-row expansion
 for fresh and cached dispatch. The default is true. In compact mode the benchmark
 groups received token/route slots for expert GMM, gathers cached gradients with the
-same mapping, and aggregates weighted expert outputs into token rows with FP32
-`index_add_` before combine. These operations preserve all valid slots, including
+same mapping, and accumulates weighted expert outputs into token rows in FP32
+before combine. These operations preserve all valid slots, including
 multiple local experts per token. They run on the compute stream and remain inside
 the layer total. Trace labels `moe/layout/*` identify these conversions.
 

@@ -54,6 +54,19 @@ def test_empty_compact_receive_keeps_valid_expert_counts():
     assert adapter.prepare_combine(grouped, ctx).shape == (0, 3)
 
 
+def test_compact_bf16_contributions_accumulate_in_fp32():
+    torch = pytest.importorskip("torch")
+    from benchmarks.moe_overlap.adapters import Context, DeepEP
+
+    adapter = object.__new__(DeepEP)
+    adapter.v1 = False
+    adapter.c = Config(api="v2_elastic", do_expand=False)
+    ctx = Context(None, rows=torch.tensor([0, 1, 0, 0]), received_rows=3)
+    values = torch.tensor([[256], [-2], [1], [-256]], dtype=torch.bfloat16)
+    expected = torch.tensor([[1], [-2], [0]], dtype=torch.bfloat16)
+    torch.testing.assert_close(adapter.prepare_combine(values, ctx), expected, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("value", [0, 1, "false", None])
 def test_expand_switch_requires_boolean(value):
     with pytest.raises(ValueError, match="do_expand must be boolean"):
