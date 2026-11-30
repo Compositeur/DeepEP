@@ -196,8 +196,9 @@ class RealDataflowTests(unittest.TestCase):
             layer.data["w2t"].zero_()
             layer.reset()
             b, _ = layer.step()
-        self.assertFalse(self.torch.allclose(y, b["Y"]))
-        self.assertFalse(self.torch.allclose(dx, b["dX"]))
+        # The absolute floor in allclose can hide the contribution of small expert weights.
+        self.assertFalse(self.torch.allclose(y, b["Y"], atol=0))
+        self.assertFalse(self.torch.allclose(dx, b["dX"], atol=0))
 
     def test_individual_switches_only_move_waits(self):
         import benchmarks.moe_overlap.layer as mod

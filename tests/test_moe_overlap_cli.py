@@ -23,6 +23,7 @@ def test_plan_without_site_packages():
     )
     plan = json.loads(result.stdout)
     assert plan["selected_case"] == "D"
+    assert plan["configuration"]["weight_init_std"] == 0.006
     assert set(plan["modes"]) == {"serial", "d_only", "a_only", "ad"}
     assert "not full training" in plan["scope"]
 
