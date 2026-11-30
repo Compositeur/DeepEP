@@ -84,6 +84,24 @@ class PerformanceTests(unittest.TestCase):
                 item["repeat_means"] = [v * 1.5 for v in item["repeat_means"]]
         self.assertEqual(regression(a, b)["results"]["ad"]["total_us"]["conclusion"], "regression")
 
+    def test_compute_limit_readbacks_and_version_comparison(self):
+        reports = self.reports()
+        for rank in reports:
+            rank["config"]["compute_vector_cores"] = 56
+            rank["compute_stream_limit"] = dict(
+                requested=56,
+                initial=dict(cube_core_num=32, vector_core_num=64),
+                effective=dict(cube_core_num=32, vector_core_num=56),
+            )
+        summary = summarize(reports)
+        self.assertEqual(summary["compute_stream_limit"]["effective"]["vector_core_num"], 56)
+        other = copy.deepcopy(summary)
+        other["compute_stream_limit"]["effective"]["cube_core_num"] = 16
+        self.assertEqual(regression(summary, other)["status"], "invalid")
+        reports[1]["compute_stream_limit"]["effective"]["vector_core_num"] = 64
+        with self.assertRaisesRegex(ValueError, "stream limits"):
+            summarize(reports)
+
     def test_noise_not_forced_to_positive_gain(self):
         self.assertEqual(paired([100] * 3, [100, 101, 99])["conclusion"], "inconclusive")
         self.assertEqual(paired([100] * 3, [100] * 3)["conclusion"], "unchanged")
