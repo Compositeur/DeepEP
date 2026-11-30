@@ -50,8 +50,8 @@ particular production token distribution.
   a multi-node launch; use the repository's network/endpoint setup for that topology.
   The launcher never finds free devices or terminates other jobs.
 - V1 public `Buffer(machine_type="global_clos")` or V2 public `ElasticBuffer`.
-  They use separate configurations and baselines. V2 uses expanded HT layout and
-  capacity of at least 257 tokens even for the small smoke workload.
+  They use separate configurations and baselines. V2 defaults to expanded HT layout
+  and capacity of at least 257 tokens even for the small smoke workload.
 - Default `gmm_add` uses `npu_grouped_matmul` and FP32 gradient accumulation.
   Optional `pointer` requires an independently installed `pointer_gmm` module
   providing `npu_grouped_matmul_add_ptr_`; missing support is an explicit error.
@@ -323,3 +323,21 @@ from different ranks; summed durations are accounting totals, not elapsed step
 time. A numeric difference from the supplied reference is a diagnostic, not an
 acceptance or speedup verdict. If a different reference's denominator is unknown,
 set `ratio_definition` to `unspecified`; no numerical comparison is made.
+
+## V2 compact transport
+
+Set `"do_expand": false` in a V2 configuration to disable native expert-row expansion
+for fresh and cached dispatch. The default is true. In compact mode the benchmark
+groups received token/route slots for expert GMM, gathers cached gradients with the
+same mapping, and aggregates weighted expert outputs into token rows with FP32
+`index_add_` before combine. These operations preserve all valid slots, including
+multiple local experts per token. They run on the compute stream and remain inside
+the layer total. Trace labels `moe/layout/*` identify these conversions.
+
+Compact and expanded layouts are separate configurations and need separate
+performance baselines. The compact layout is not a promise of lower layer latency.
+Isolated communication windows and A/C/D event boundaries follow the public API;
+compact grouping and pre-combine aggregation can fall outside those windows while
+remaining inside the layer total. Compare total layer time to assess end-to-end
+layout cost. The benchmark does not eliminate routing permutations just by disabling
+the native expand/aggregate kernels.

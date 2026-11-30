@@ -10,7 +10,8 @@ from benchmarks.moe_overlap.config import Config
 
 
 @pytest.mark.parametrize("cores", [8, 16, 32])
-def test_v2_dispatch_combine_cores_and_fixed_reduce(cores):
+@pytest.mark.parametrize("expanded", [True, False])
+def test_v2_dispatch_combine_cores_and_fixed_reduce(cores, expanded):
     torch = pytest.importorskip("torch")
     from benchmarks.moe_overlap.adapters import DeepEP
 
@@ -32,7 +33,7 @@ def test_v2_dispatch_combine_cores_and_fixed_reduce(cores):
             if handle is None:
                 handle = SimpleNamespace(num_sms=kwargs["num_sms"])
             else:
-                assert kwargs["do_expand"] is True
+                assert kwargs["do_expand"] is expanded
                 assert "num_sms" not in kwargs  # cached operation inherits handle channels
             return x, None, None, handle, Event()
 
@@ -46,7 +47,14 @@ def test_v2_dispatch_combine_cores_and_fixed_reduce(cores):
         def destroy(self):
             pass
 
-    c = Config(api="v2_elastic", num_sms=0, dispatch_num_sms=cores, combine_num_sms=cores, reduce_num_sms=32)
+    c = Config(
+        api="v2_elastic",
+        num_sms=0,
+        dispatch_num_sms=cores,
+        combine_num_sms=cores,
+        reduce_num_sms=32,
+        do_expand=expanded,
+    )
     with patch.dict(sys.modules, {"deep_ep": SimpleNamespace(Buffer=object, ElasticBuffer=Elastic)}):
         adapter = DeepEP(c, object())
         x = torch.zeros((2, 4))
@@ -55,6 +63,7 @@ def test_v2_dispatch_combine_cores_and_fixed_reduce(cores):
         adapter.combine(x, ctx)
         assert adapter.core_counts == dict(dispatch=cores, combine=cores, reduce=32)
         assert calls[0][2]["num_sms"] == cores
+        assert calls[0][2]["do_expand"] is expanded
         assert all(call[2]["allocate_on_comm_stream"] for call in calls)
         adapter.destroy()
 

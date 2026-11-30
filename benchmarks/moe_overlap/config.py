@@ -37,6 +37,7 @@ class Config:
     dispatch_num_sms: int = 0
     combine_num_sms: int = 0
     reduce_num_sms: int = 0
+    do_expand: bool = True
 
     def validate(self):
         import math
@@ -61,6 +62,10 @@ class Config:
             raise ValueError("Require EP4/EP16, divisible expert count and valid topk")
         if type(self.recompute_experts) is not bool:
             raise ValueError("recompute_experts must be boolean")
+        if type(self.do_expand) is not bool:
+            raise ValueError("do_expand must be boolean")
+        if self.api != "v2_elastic" and not self.do_expand:
+            raise ValueError("do_expand=False requires V2")
         if self.source_reference_dtype not in ("fp32", "bf16"):
             raise ValueError("source_reference_dtype must be fp32 or bf16")
         if (

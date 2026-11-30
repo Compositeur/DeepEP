@@ -106,12 +106,12 @@ class DeepEP:
                 allocate_on_comm_stream=True,
             )
             return rx, Context(handle, counts, ri, rw), done
-        rx, _, rw, handle, done = self.buffer.dispatch(
+        rx, ri, rw, handle, done = self.buffer.dispatch(
             x,
             topk_idx=routes,
             topk_weights=gates,
             num_experts=self.c.experts,
-            do_expand=True,
+            do_expand=self.c.do_expand,
             expert_alignment=1,
             previous_event=ready,
             async_with_compute_stream=True,
@@ -124,20 +124,24 @@ class DeepEP:
             combine=self.c.combine_num_sms or effective_dispatch,
             reduce=self.c.reduce_num_sms or effective_dispatch,
         )
-        return rx, Context(handle, gates=rw), done
+        return rx, Context(handle, rows=ri, slots=rw, gates=rw), done
 
     def unpack(self, rx, ctx):
-        if self.v1:
+        if self.v1 or not self.c.do_expand:
             ri, rw = ctx.rows, ctx.slots
-            rows, slots = torch.nonzero(ri >= 0, as_tuple=True)
-            ids = ri[rows, slots].long()
-            order = torch.argsort(ids, stable=True)
-            rows, slots, ids = rows[order], slots[order], ids[order]
-            ctx.rows, ctx.slots = rows, slots
-            ctx.gates = rw[rows, slots]
-            ctx.received_rows = rx.shape[0]
-            ctx.counts = torch.bincount(ids, minlength=self.c.experts // self.c.ep)
-            return rx[rows], ctx.gates, ctx.counts
+            # Compact transport has one row per received token, possibly routed
+            # to several local experts. Preserve every valid slot, including
+            # duplicates, and group rows for the existing expert GMM pipeline.
+            with torch.profiler.record_function("moe/layout/group_compact_tokens"):
+                rows, slots = torch.nonzero(ri >= 0, as_tuple=True)
+                ids = ri[rows, slots].long()
+                order = torch.argsort(ids, stable=True)
+                rows, slots, ids = rows[order], slots[order], ids[order]
+                ctx.rows, ctx.slots = rows, slots
+                ctx.gates = rw[rows, slots]
+                ctx.received_rows = rx.shape[0]
+                ctx.counts = torch.bincount(ids, minlength=self.c.experts // self.c.ep)
+                return rx[rows], ctx.gates, ctx.counts
         counts = ctx.handle.num_recv_tokens_per_expert_list
         ctx.counts = torch.tensor(counts, dtype=torch.int64, device=rx.device)
         if sum(counts) != rx.shape[0]:
@@ -161,21 +165,25 @@ class DeepEP:
                 handle=ctx.handle,
                 previous_event=ready,
                 do_cpu_sync=False,
-                do_expand=True,
+                do_expand=self.c.do_expand,
                 async_with_compute_stream=True,
                 allocate_on_comm_stream=True,
             )
         return rx, done
 
     def pack_gradient(self, dy, ctx):
-        return dy[ctx.rows] if self.v1 else dy
+        if self.v1 or not self.c.do_expand:
+            with torch.profiler.record_function("moe/layout/gather_compact_gradient"):
+                return dy[ctx.rows]
+        return dy
 
     def prepare_combine(self, x, ctx):
-        if not self.v1:
+        if not self.v1 and self.c.do_expand:
             return x.contiguous()
-        out = torch.zeros((ctx.received_rows, x.shape[-1]), device=x.device, dtype=torch.float32)
-        out.index_add_(0, ctx.rows, x.float())
-        return out.to(x.dtype)
+        with torch.profiler.record_function("moe/layout/aggregate_compact_outputs"):
+            out = torch.zeros((ctx.received_rows, x.shape[-1]), device=x.device, dtype=torch.float32)
+            out.index_add_(0, ctx.rows, x.float())
+            return out.to(x.dtype)
 
     def combine(self, x, ctx):
         # All dtype/layout conversions precede capture: avoid producer/consumer races.
