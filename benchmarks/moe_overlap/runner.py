@@ -1,5 +1,6 @@
 """Hardware execution. No remote access, installation, or device selection automation."""
 
+from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.metadata as md
 import json
@@ -82,6 +83,38 @@ def fingerprint():
     )
 
 
+@contextmanager
+def compute_stream_limit(torch_npu, requested):
+    """Isolate an optional vector-core experiment on its own compute stream."""
+    if requested is None:
+        yield None
+        return
+
+    npu = torch_npu.npu
+    # The eager stream-limit API requires public tensor formats. Restore the
+    # process setting after both the capped run and its uncapped control.
+    initial_format = torch_npu._C._npu_getOption("ALLOW_INTERNAL_FORMAT")
+    if initial_format not in (b"enable", b"disable"):
+        raise RuntimeError(f"Unknown ALLOW_INTERNAL_FORMAT setting: {initial_format!r}")
+    with ExitStack() as scope:
+        if initial_format == b"enable":
+            npu.config.allow_internal_format = False
+            scope.callback(setattr, npu.config, "allow_internal_format", True)
+        stream = npu.Stream()
+        scope.enter_context(npu.stream(stream))
+        initial = npu.get_stream_limit(stream)
+        if requested > initial["vector_core_num"]:
+            raise ValueError(f"Requested {requested} vector cores; available: {initial}")
+        effective = initial
+        if requested:
+            scope.callback(npu.reset_stream_limit, stream)
+            npu.set_stream_limit(stream, vector_num=requested)
+            effective = npu.get_stream_limit(stream)
+            if effective != {**initial, "vector_core_num": requested}:
+                raise RuntimeError(f"Unexpected compute stream limits after requesting {requested}: {effective}")
+        yield dict(requested=requested, initial=initial, effective=effective, stream_id=stream.stream_id)
+
+
 def run(c, out, margin=0, windows=True, baseline=None, case="all", reference=None):
     import datetime
     import torch
@@ -109,6 +142,7 @@ def run(c, out, margin=0, windows=True, baseline=None, case="all", reference=Non
     dest.mkdir(parents=True, exist_ok=False)
     adapter = None
     initialized = False
+    resources = ExitStack()
     report = dict(
         rank=rank,
         world_size=c.ep,
@@ -141,6 +175,10 @@ def run(c, out, margin=0, windows=True, baseline=None, case="all", reference=Non
                 raise RuntimeError("pointer_gmm interface is incompatible")
         dist.init_process_group("gloo", timeout=datetime.timedelta(seconds=180))
         initialized = True
+        stream_policy = resources.enter_context(compute_stream_limit(torch_npu, c.compute_vector_cores))
+        if stream_policy is not None:
+            report["compute_stream_limit"] = stream_policy
+            save()
         adapter = DeepEP(c, dist.group.WORLD)
         report["resolved_buffer_class"] = type(adapter.buffer).__module__ + "." + type(adapter.buffer).__name__
         layer = Layer(c, adapter, rank, npu=True)
@@ -294,6 +332,8 @@ def run(c, out, margin=0, windows=True, baseline=None, case="all", reference=Non
                         if profile_case in WINDOWS
                         else ("serial", "acd" if c.layer_suite == "ACD" else "ad")
                     )
+                    if c.compute_vector_cores is not None and profile_case in WINDOWS:
+                        modes = ("compute_only", *modes)
                     for mode in modes:
                         with torch_npu.profiler.profile(
                             activities=[
@@ -346,5 +386,8 @@ def run(c, out, margin=0, windows=True, baseline=None, case="all", reference=Non
                 adapter.destroy()
             except Exception:
                 pass
-        if initialized:
-            dist.destroy_process_group()
+        try:
+            resources.close()
+        finally:
+            if initialized:
+                dist.destroy_process_group()

@@ -121,6 +121,17 @@ def summarize(reports, margin=0):
         method="per-sample slowest rank; CI uses independent repeat means",
         reported_overlap_reference=reference,
     )
+    if cfg.get("compute_vector_cores") is not None:
+        requested = cfg["compute_vector_cores"]
+        limits = first["compute_stream_limit"]["effective"]
+        for rank_report in reports:
+            policy = rank_report["compute_stream_limit"]
+            expected = dict(policy["initial"])
+            if requested:
+                expected["vector_core_num"] = requested
+            if policy["requested"] != requested or policy["effective"] != expected or expected != limits:
+                raise ValueError("Compute stream limits differ from configuration or between ranks")
+        common["compute_stream_limit"] = dict(requested=requested, effective=limits)
     if first.get("case") in WINDOWS:
         case = first["case"]
         return dict(
@@ -204,6 +215,8 @@ def regression(baseline, candidate, margin=0):
     ):
         if baseline["environment"].get(key) != candidate["environment"].get(key):
             return dict(status="invalid", reason="Environment changed: " + key)
+    if baseline.get("compute_stream_limit") != candidate.get("compute_stream_limit"):
+        return dict(status="invalid", reason="Compute stream limits changed")
     if not baseline.get("precision_passed") or not candidate.get("precision_passed"):
         return dict(status="invalid", reason="Correctness did not pass")
     result = {}

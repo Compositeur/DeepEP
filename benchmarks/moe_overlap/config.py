@@ -38,6 +38,7 @@ class Config:
     combine_num_sms: int = 0
     reduce_num_sms: int = 0
     do_expand: bool = True
+    compute_vector_cores: int | None = None
 
     def validate(self):
         import math
@@ -62,6 +63,10 @@ class Config:
             raise ValueError("Require EP4/EP16, divisible expert count and valid topk")
         if type(self.recompute_experts) is not bool:
             raise ValueError("recompute_experts must be boolean")
+        if self.compute_vector_cores is not None and (
+            type(self.compute_vector_cores) is not int or self.compute_vector_cores < 0
+        ):
+            raise ValueError("compute_vector_cores must be null or a nonnegative integer")
         if type(self.do_expand) is not bool:
             raise ValueError("do_expand must be boolean")
         if self.api != "v2_elastic" and not self.do_expand:

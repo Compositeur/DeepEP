@@ -341,3 +341,25 @@ compact grouping and pre-combine aggregation can fall outside those windows whil
 remaining inside the layer total. Compare total layer time to assess end-to-end
 layout cost. The benchmark does not eliminate routing permutations just by disabling
 the native expand/aggregate kernels.
+
+## Compute stream vector-core limit
+
+Set `compute_vector_cores` in a JSON configuration to compare compute and
+communication resource settings. The default (`null`) uses the usual caller
+stream. An integer enables an experiment on a dedicated compute stream using
+public tensor formats. Use `0` for the uncapped control, or a positive count
+to request a Vector core limit. The runner records the before/after stream
+limits for each rank and preserves the Cube core setting.
+
+For a 64-vector-core device, try `dispatch_num_sms=8`, `combine_num_sms=8`,
+`reduce_num_sms=64` with compute limits 0 and 56. Repeat at 32/32/64 with
+limits 0 and 32. Run serial and overlap modes for each configuration. DeepEP
+uses its own communication stream; reduction can overlap computation even
+when its own core count is 64. Stream readback describes the configured limit.
+Check device kernel block counts separately for each supported operator,
+including both block fields for mixed Cube/Vector kernels. A limit does not
+reserve specific physical cores.
+
+Use the unprofiled layer totals for performance comparisons. The optional
+window profiler also captures compute-only execution in this experiment, for
+comparing individual kernel durations against overlap on the same rank.
