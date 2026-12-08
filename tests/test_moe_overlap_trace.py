@@ -9,6 +9,10 @@ from benchmarks.moe_overlap.trace import analyze
 from benchmarks.moe_overlap.trace_io import iter_trace
 
 
+from benchmarks.moe_overlap.trace import aggregate
+from benchmarks.moe_overlap.trace import main
+
+
 def event(name, start, duration, **kwargs):
     return dict(name=name, ts=start, dur=duration, pid=10, tid=1, ph="X", cat="", **kwargs)
 
@@ -56,7 +60,7 @@ def test_fail_closed_for_ambiguous_missing_or_invalid_intervals(events):
 
 def test_percentages_are_reference_annotations_not_speedup(tmp_path):
     path = tmp_path / "reference.json"
-    data = dict(ratio_definition="unspecified", cases=dict(A=18.35, B=0, R=80, C=99.69, D=82.19))
+    data = dict(ratio_definition="unspecified", cases=dict(A=25, B=10, R=50, C=75, D=100))
     path.write_text(json.dumps(data))
     ref = load_reference(path)
     out = measured([event("comm", 0, 100), event("compute", 0, 50)])
@@ -65,7 +69,7 @@ def test_percentages_are_reference_annotations_not_speedup(tmp_path):
     path.write_text(json.dumps(data))
     ref = load_reference(path)
     compared = comparison(ref, "A", out)
-    assert compared["difference_percentage_points"] == pytest.approx(31.65)
+    assert compared["difference_percentage_points"] == 25
     assert "benefit_percent" not in compared
     data["cases"]["C"] = float("nan")
     path.write_text(json.dumps(data))
@@ -91,8 +95,6 @@ def test_truncated_or_invalid_trace_is_rejected(tmp_path, text):
 
 
 def test_weighted_rank_aggregation_does_not_average_percentages():
-    from benchmarks.moe_overlap.trace import aggregate
-
     first = measured([event("comm", 0, 80), event("compute", 40, 40)])
     second = measured([event("comm", 0, 10), event("compute", 0, 10)])
     first.update(case="A", rank=0)
@@ -109,8 +111,6 @@ def test_weighted_rank_aggregation_does_not_average_percentages():
 
 
 def test_trace_cli_writes_temporal_report_with_rank(tmp_path):
-    from benchmarks.moe_overlap.trace import main
-
     trace = tmp_path / "trace.json"
     trace.write_text(json.dumps([event("comm", 0, 100), event("compute", 0, 20)]))
     main(

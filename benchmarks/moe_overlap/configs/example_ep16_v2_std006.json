@@ -16,7 +16,6 @@
   "profile_iterations": 0,
   "clamp": 10.0,
   "recompute_experts": true,
-  "layer_suite": "ACD",
   "attention_tokens": 32,
   "attention_heads": 4,
   "attention_head_dim": 16,
