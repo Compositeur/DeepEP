@@ -1,11 +1,11 @@
 {
   "ratio_definition": "communication_time",
   "cases": {
-    "A": 18.35,
-    "B": 0.0,
-    "R": 80.0,
-    "C": 99.69,
-    "D": 82.19
+    "forward_dispatch": 18.35,
+    "forward_combine": 0.0,
+    "recompute_dispatch": 80.0,
+    "backward_cached_dispatch": 99.69,
+    "backward_combine": 82.19
   },
   "aggregation": "communication_duration_weighted_per_layer_call_across_ranks",
   "context": {
