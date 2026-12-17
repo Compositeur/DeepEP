@@ -3,7 +3,7 @@
 import torch
 
 
-def sampled_reference(layer, rank, reference_dtype=None):
+def compute_sampled_moe_reference(layer, rank, reference_dtype=None):
     """Reconstruct global expert weights without transport handles or row maps."""
     c, data = layer.c, layer.data
     selected = reference_dtype or c.source_reference_dtype
@@ -46,7 +46,7 @@ def sampled_reference(layer, rank, reference_dtype=None):
     return result
 
 
-def reference_errors(actual, reference, *, rtol=0.06, atol=0.002):
+def compare_sampled_moe_results(actual, reference, *, rtol=0.06, atol=0.002):
     """Record deviations, including failures, independently of the selected gate."""
     rows = []
     for token, y, dx in reference:

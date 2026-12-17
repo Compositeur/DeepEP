@@ -1,7 +1,5 @@
 """Full-layer scheduling and isolated recompute dispatch diagnostic."""
 
-from dataclasses import replace
-
 import torch
 from .model import (
     Math,
@@ -14,8 +12,7 @@ from .model import (
     shared_backward,
     attention_replay,
 )
-from .adapters import LocalReference
-from .scenarios import DIAGNOSTICS, CONTROLS, LAYER_MODES
+from .scenarios import DIAGNOSTICS, CONTROLS
 
 
 class Clock:
@@ -174,57 +171,3 @@ class Layer:
             communication_output, event = adapter.combine(adapter.prepare_combine(weighted, context), context)
             adapter.wait(event)
         return dict(communication_output=communication_output, compute_output=compute_output)
-
-
-def autograd_reference(data, limit=0):
-    """Independent route-by-expert graph: no adapter, no manual dgrad/wgrad code."""
-    x, w1, w2, sw1, sw2 = [data[k].detach().clone().requires_grad_() for k in ("x", "w1", "w2", "sw1", "sw2")]
-    routes, gates = data["routes"], data["gates"]
-    y = torch.zeros_like(x)
-    for e in range(w1.shape[0]):
-        rows, slots = torch.nonzero(routes == e, as_tuple=True)
-        pre = x[rows] @ w1[e]
-        left, right = pre.chunk(2, dim=-1)
-        if limit:
-            left, right = left.clamp(-limit, limit), right.clamp(-limit, limit)
-        z = (torch.nn.functional.silu(left) * right) @ w2[e]
-        y = y.index_add(0, rows, z * gates[rows, slots, None])
-    left, right = (x @ sw1).chunk(2, dim=-1)
-    if limit:
-        left, right = left.clamp(-limit, limit), right.clamp(-limit, limit)
-    y = y + (torch.nn.functional.silu(left) * right) @ sw2
-    dx, g1, g2, sg1, sg2 = torch.autograd.grad((y * data["dy"]).sum(), (x, w1, w2, sw1, sw2))
-    return dict(Y=y, dX=dx, expert_dW1=g1, expert_dW2=g2, shared_dW1=sg1, shared_dW2=sg2)
-
-
-def cpu_check(c):
-    # Small, independent float64 mathematical check, explicitly not an NPU result.
-    small = replace(
-        c,
-        tokens=min(c.tokens, 5),
-        hidden=min(c.hidden, 8),
-        experts=4,
-        ep=4,
-        topk=min(c.topk, 2),
-        width=min(c.width, 4),
-        shared_width=min(c.shared_width, 4),
-        wgrad_backend="gmm_add",
-    )
-    layer = Layer(small, LocalReference(small.experts))
-    reference = autograd_reference(layer.data, small.clamp)
-    checked = []
-    with torch.no_grad():
-        for name, parallel in LAYER_MODES.items():
-            layer.reset()
-            actual, _ = layer.step(parallel=parallel)
-            for key in reference:
-                torch.testing.assert_close(actual[key], reference[key], rtol=1e-10, atol=1e-12)
-            checked.append(name)
-    return dict(
-        scope="CPU_float64_local_routing_math_check_not_EP4_hardware",
-        passed=True,
-        shape=small.dictionary(),
-        checked_modes=checked,
-        checked_outputs=list(reference),
-        performance_available=False,
-    )

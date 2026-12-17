@@ -17,44 +17,6 @@ class Context:
     recv_topk_weights: object = None
 
 
-class LocalReference:
-    """CPU-only routing transport, for math checks; never an NPU performance result."""
-
-    def __init__(self, experts):
-        self.experts = experts
-
-    def dispatch(self, x, routes, gates):
-        rows, slots = torch.nonzero(routes >= 0, as_tuple=True)
-        ids = routes[rows, slots]
-        order = torch.argsort(ids, stable=True)
-        rows, slots, ids = rows[order], slots[order], ids[order]
-        ctx = Context(None, torch.bincount(ids, minlength=self.experts), rows, slots, gates[rows, slots], x.shape[0])
-        return x[rows], ctx, None
-
-    def wait(self, event):
-        pass
-
-    def unpack(self, rx, ctx):
-        return rx, ctx.expert_gates, ctx.expert_counts
-
-    def cached(self, dy, ctx):
-        return dy[ctx.token_rows], None
-
-    def pack_gradient(self, dy, ctx):
-        return dy
-
-    def prepare_combine(self, x, ctx):
-        return x
-
-    def combine(self, x, ctx):
-        out = torch.zeros((ctx.received_rows, x.shape[-1]), device=x.device, dtype=x.dtype)
-        out.index_add_(0, ctx.token_rows, x)
-        return out, None
-
-    def destroy(self):
-        pass
-
-
 class DeepEP:
     def __init__(self, c, group, backend):
         self.c = c

@@ -7,17 +7,17 @@ from unittest.mock import patch
 
 import pytest
 
+from benchmarks.moe_overlap.analysis.metrics import regression, summarize
 from benchmarks.moe_overlap.config import Config
-from benchmarks.moe_overlap.metrics import summarize, regression
 from benchmarks.moe_overlap.scenarios import WINDOWS, CONTROLS, LAYER_MODES, LAYER_METRICS, layer_scope
 
 
 if importlib.util.find_spec("torch"):
-    from benchmarks.moe_overlap.adapters import LocalReference
-    from benchmarks.moe_overlap.layer import Layer
     import torch
-    from benchmarks.moe_overlap.layer import autograd_reference
     import benchmarks.moe_overlap.layer as module
+    from benchmarks.moe_overlap.layer import Layer
+    from benchmarks.moe_overlap.validation.local_cpu_check import LocalRoutingSimulator
+    from benchmarks.moe_overlap.validation.moe_layer_autograd import compute_moe_layer_autograd_reference
 
 
 @pytest.fixture
@@ -25,11 +25,11 @@ def layer():
     pytest.importorskip("torch")
 
     c = Config(tokens=3, hidden=4, experts=8, topk=2, width=3, shared_width=3, recompute_experts=True)
-    return Layer(c, LocalReference(c.experts))
+    return Layer(c, LocalRoutingSimulator(c.experts))
 
 
 def test_both_layer_modes_match_autograd(layer):
-    oracle = autograd_reference(layer.data)
+    oracle = compute_moe_layer_autograd_reference(layer.data)
     assert len(LAYER_MODES) == 2
     for parallel in LAYER_MODES.values():
         layer.reset()
@@ -41,7 +41,7 @@ def test_both_layer_modes_match_autograd(layer):
 def test_cached_dispatch_wait_moves_across_only_independent_work(layer):
     events = []
 
-    class Logging(LocalReference):
+    class Logging(LocalRoutingSimulator):
         def cached(self, *args):
             value, _ = super().cached(*args)
             events.append("cached")
@@ -109,7 +109,7 @@ def test_forward_combine_cannot_read_result_before_wait(layer):
             assert state["ready"], "Read an unfinished combine result"
             return self.value + other
 
-    class Checked(LocalReference):
+    class Checked(LocalRoutingSimulator):
         def combine(self, *args):
             out, _ = super().combine(*args)
             state["ready"] = False
