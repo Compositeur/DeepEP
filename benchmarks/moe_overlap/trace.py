@@ -6,10 +6,9 @@ import math
 from pathlib import Path
 import re
 
-from ..json_io import load_json
-from ..scenarios import WINDOWS
-from ..workspace import DEFAULT_WORKSPACE, output_path
-from .overlap_observations import load_reference, comparison
+from .cli import DEFAULT_WORKSPACE, output_path, load_json
+from .reference import load_reference, comparison
+from .scenarios import WINDOWS
 from .trace_io import iter_trace
 
 

@@ -1,7 +1,7 @@
 """Four CPU/Gloo ranks check EP partitioning only; never DeepEP or NPU performance.
 
 Run with python -m torch.distributed.run --nproc-per-node=4
---module benchmarks.moe_overlap.validation.cpu_gloo_ep4_check --out <new output directory>.
+--module benchmarks.moe_overlap.cpu_reference --out <new output directory>.
 """
 
 import argparse
@@ -13,13 +13,12 @@ import torch
 import torch.distributed as dist
 from benchmarks.moe_overlap.adapters import Context
 from benchmarks.moe_overlap.config import Config
-from benchmarks.moe_overlap.layer import Layer
-from benchmarks.moe_overlap.model import initialize
 from benchmarks.moe_overlap.scenarios import LAYER_MODES
-from benchmarks.moe_overlap.validation.moe_layer_autograd import compute_moe_layer_autograd_reference
+from benchmarks.moe_overlap.layer import Layer, autograd_reference
+from benchmarks.moe_overlap.model import initialize
 
 
-class GlooRoutingAdapter:
+class GlooReference:
     def __init__(self, c, rank):
         self.c, self.rank = c, rank
 
@@ -89,16 +88,16 @@ def main():
             if r == 0:
                 d["routes"].zero_()
             data.append(d)
-        source = compute_moe_layer_autograd_reference(data[rank])
+        source = autograd_reference(data[rank])
         global_data = dict(data[0])
         for key in ("x", "dy", "routes", "gates"):
             global_data[key] = torch.cat([d[key] for d in data])
         global_data["sw1"] = torch.zeros_like(global_data["sw1"])
         global_data["sw2"] = torch.zeros_like(global_data["sw2"])
-        global_gold = compute_moe_layer_autograd_reference(global_data)
+        global_gold = autograd_reference(global_data)
         local = initialize(c, rank, "cpu", torch.float64, all_experts=False)
         local["routes"] = data[rank]["routes"]
-        layer = Layer(c, GlooRoutingAdapter(c, rank))
+        layer = Layer(c, GlooReference(c, rank))
         layer.data = local
         layer.g1 = torch.zeros_like(local["w1"])
         layer.g2 = torch.zeros_like(local["w2"])

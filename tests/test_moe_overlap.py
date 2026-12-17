@@ -4,18 +4,17 @@ import types
 import unittest
 from unittest.mock import patch
 
-from benchmarks.moe_overlap.analysis.metrics import paired, regression, summarize
 from benchmarks.moe_overlap.config import Config, plan
 from benchmarks.moe_overlap.scenarios import LAYER_MODES
+from benchmarks.moe_overlap.metrics import paired, regression, summarize
 
 
 if importlib.util.find_spec("torch"):
     import torch
+    from benchmarks.moe_overlap.adapters import LocalReference
+    from benchmarks.moe_overlap.layer import Layer, autograd_reference
     import benchmarks.moe_overlap.layer as mod
     from benchmarks.moe_overlap.adapters import DeepEP
-    from benchmarks.moe_overlap.layer import Layer
-    from benchmarks.moe_overlap.validation.local_cpu_check import LocalRoutingSimulator
-    from benchmarks.moe_overlap.validation.moe_layer_autograd import compute_moe_layer_autograd_reference
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -159,13 +158,13 @@ class RealDataflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.torch = torch
-        cls.LocalRoutingSimulator = LocalRoutingSimulator
+        cls.LocalReference = LocalReference
         cls.Layer = Layer
-        cls.oracle = staticmethod(compute_moe_layer_autograd_reference)
+        cls.oracle = staticmethod(autograd_reference)
 
     def layer(self, clamp=0):
         c = Config(tokens=5, hidden=4, experts=4, topk=2, width=3, shared_width=3, clamp=clamp)
-        return self.Layer(c, self.LocalRoutingSimulator(c.experts))
+        return self.Layer(c, self.LocalReference(c.experts))
 
     def assert_reference(self, layer):
         reference = self.oracle(layer.data, layer.c.clamp)
@@ -216,7 +215,7 @@ class RealDataflowTests(unittest.TestCase):
     def test_parallel_moves_dispatch_and_combine_waits(self):
         log = []
 
-        class Logging(self.LocalRoutingSimulator):
+        class Logging(self.LocalReference):
             def dispatch(self, *args):
                 log.append("dispatch")
                 rx, ctx, _ = super().dispatch(*args)

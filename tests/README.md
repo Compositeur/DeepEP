@@ -19,7 +19,6 @@ Modified by Joyce_An 2026
 | `elastic/test_ep_low_latency.py` | LL 返回、精度、重复 combine，以及 profiler kernel 耗时 |
 | `elastic/test_low_latency_host.py`、`elastic/test_ll_st_contract.py` | LL Host 分支、计数通信、启动参数、测试参考及统计 |
 | `integration/` | CPU/NPU 测试适配器、安装检查和结果校验 |
-| `moe_overlap/` | [MoE overlap benchmark](../benchmarks/moe_overlap/README.md) 专属 CPU 测试，覆盖路由、前向与梯度、调度、CLI、统计及时间线分析 |
 | `../experiments/megamoe/tests/` | MegaMoE 接口、Golden、主机协调、打包与计时解析；设备入口见 [MegaMoE 文档](../experiments/megamoe/README.md) |
 | `../experiments/megamoe/tests/bf16/` | BF16 推理前向、训练保存状态与 autograd 梯度验证。见[测试命令](../experiments/megamoe/README.md#bf16测试)和[BF16 接口说明](../experiments/megamoe/README.md#bf16前向与训练)。 |
 | `../experiments/ep_gmm_fused/tests/` | 通信计算融合算子的路由参考、精度、性能与 profiler；命令见[组件测试说明](../experiments/ep_gmm_fused/tests/README.md) |
@@ -69,7 +68,6 @@ python -m pytest -m "not framework" -q
 ```bash
 python -m pytest tests/api tests/elastic/test_low_latency_host.py tests/elastic/test_ll_st_contract.py -q
 python -m pytest tests/test_reference.py tests/test_precision.py tests/test_benchmark.py -q
-python -m pytest -q tests/moe_overlap/
 ```
 
 普通 pytest 不会自动执行设备 ST。Host 故障注入及保留的 CPU 编译检查需要 C++ 编译器，缺少编译器时相关项跳过。这些检查不验证 AIV 并发、真实 SHMEM 通信或设备性能。

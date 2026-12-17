@@ -8,11 +8,10 @@ import sys
 
 import pytest
 
-from benchmarks.moe_overlap.cli import CONFIG_DIR, load_config, main
+from benchmarks.moe_overlap.cli import CONFIG_DIR, load_config, main, output_path
 from benchmarks.moe_overlap.config import plan
-from benchmarks.moe_overlap.workspace import output_path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_plan_without_site_packages():

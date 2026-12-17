@@ -23,12 +23,11 @@ except ImportError:
     npu_grouped_matmul_add_ptr_ = None
 
 from .adapters import DeepEP
-from .analysis.metrics import summarize, regression
-from .environment import compute_stream_limit
-from .layer import Layer
+from .layer import Layer, cpu_check
+from .metrics import summarize, regression
 from .scenarios import DIAGNOSTICS, WINDOWS, CONTROLS, LAYER_MODES, layer_scope
-from .validation.local_cpu_check import run_local_cpu_check
-from .validation.sampled_moe_reference import compute_sampled_moe_reference, compare_sampled_moe_results
+from .environment import compute_stream_limit
+from .oracle import sampled_reference, reference_errors
 
 
 SOURCE_TOLERANCE = dict(rtol=0.06, atol=0.002)
@@ -91,14 +90,8 @@ def fingerprint():
 
     cann = read("/usr/local/Ascend/ascend-toolkit/latest/x86_64-linux/ascend_toolkit_install.info")
     code = hashlib.sha256()
-    benchmark = Path(__file__).parent
-    sources = (
-        path.relative_to(benchmark).as_posix()
-        for directory in (benchmark, benchmark / "validation", benchmark / "analysis")
-        for path in directory.glob("*.py")
-    )
-    for name in sorted(sources):
-        code.update(name.encode() + (benchmark / name).read_bytes())
+    for p in sorted(Path(__file__).parent.glob("*.py")):
+        code.update(p.name.encode() + p.read_bytes())
     return dict(
         torch=torch.__version__,
         torch_npu=getattr(torch_npu, "__version__", "unknown"),
@@ -168,11 +161,9 @@ def run(c, out, margin=0, *, baseline=None, case="layer", reference=None):
         adapter = DeepEP(c, dist.group.WORLD, deep_ep)
         report["resolved_buffer_class"] = type(adapter.buffer).__module__ + "." + type(adapter.buffer).__name__
         layer = Layer(c, adapter, rank, ops=torch_npu, pointer=pointer)
-        report["cpu_oracle"] = run_local_cpu_check(c)
-        source = compute_sampled_moe_reference(layer, rank)
-        fp32_source = (
-            source if c.source_reference_dtype == "fp32" else compute_sampled_moe_reference(layer, rank, "fp32")
-        )
+        report["cpu_oracle"] = cpu_check(c)
+        source = sampled_reference(layer, rank)
+        fp32_source = source if c.source_reference_dtype == "fp32" else sampled_reference(layer, rank, "fp32")
 
         def prepare():
             layer.reset()
@@ -198,8 +189,8 @@ def run(c, out, margin=0, *, baseline=None, case="layer", reference=None):
                     precision_reference = {k: v.clone() for k, v in actual.items()}
                     report["communication_core_counts"] = adapter.core_counts
                     report["source_reference"] = dict(dtype=c.source_reference_dtype, **SOURCE_TOLERANCE)
-                    report["source_reference_diagnostic"] = compare_sampled_moe_results(actual, source)
-                    report["fp32_reference_diagnostic"] = compare_sampled_moe_results(actual, fp32_source)
+                    report["source_reference_diagnostic"] = reference_errors(actual, source)
+                    report["fp32_reference_diagnostic"] = reference_errors(actual, fp32_source)
                     report["fp32_reference_diagnostic"]["gating"] = c.source_reference_dtype == "fp32"
                     save()
                     for token, y, dx in source:
